@@ -1,0 +1,1832 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <!-- 모바일 노치(Safe Area), 확대/축소 방지, 풀스크린 뷰포트 설정 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#050505">
+    <title>백룸 탈출 - THE BACKROOMS</title>
+    <meta name="description" content="끝없는 노란 복도에서 괴물을 피해 출구를 찾는 1인칭 공포 게임">
+    <meta property="og:title" content="백룸 탈출">
+    <meta property="og:description" content="끝없는 노란 복도에서 괴물을 피해 출구를 찾는 1인칭 공포 게임">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="stylesheet" href="tailwind.css">
+    <script src="three.min.js"></script>
+    <style>
+        /* 모바일 브라우저 기본 제스처(스크롤, 새로고침, 길게 눌러 메뉴 열기 등) 완벽 차단 */
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            background-color: #050505;
+            font-family: 'Courier New', monospace;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior: none;
+            touch-action: none;
+        }
+
+        /* 아이폰 노치 및 하단 홈 바 안전 영역(Safe Area) 여백 대응 */
+        .safe-pad-hud {
+            padding-top: max(0.75rem, env(safe-area-inset-top));
+            padding-left: max(0.85rem, env(safe-area-inset-left));
+            padding-right: max(0.85rem, env(safe-area-inset-right));
+            padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+        }
+
+        .safe-pos-left {
+            left: max(1.1rem, env(safe-area-inset-left));
+            bottom: max(1.35rem, env(safe-area-inset-bottom));
+        }
+
+        .safe-pos-right {
+            right: max(1.1rem, env(safe-area-inset-right));
+            bottom: max(1.35rem, env(safe-area-inset-bottom));
+        }
+
+        /* 3D 캔버스 반응형 풀사이즈 */
+        #canvas-container, #canvas-container canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            touch-action: none;
+        }
+
+        /* 캠코더 / 파운드 푸티지 VHS 오버레이 효과 (모바일 GPU 친화적 경량화) */
+        .vhs-overlay {
+            pointer-events: none;
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(0, 0, 0, 0.13),
+                rgba(0, 0, 0, 0.13) 1px,
+                transparent 1px,
+                transparent 3px
+            );
+            box-shadow: inset 0 0 85px rgba(0, 0, 0, 0.85);
+        }
+
+        /* 위험/저정신력 붉은 테두리 맥박 효과 */
+        .danger-vignette {
+            pointer-events: none;
+            box-shadow: inset 0 0 110px rgba(220, 38, 38, 0.65);
+            animation: vignette-pulse 0.85s ease-in-out infinite;
+        }
+
+        @keyframes vignette-pulse {
+            0%, 100% { opacity: 0.25; }
+            50% { opacity: 0.85; }
+        }
+
+        @keyframes glitch {
+            0% { transform: translate(0); opacity: 1; }
+            20% { transform: translate(-3px, 2px); opacity: 0.82; }
+            40% { transform: translate(3px, -2px); opacity: 0.9; }
+            60% { transform: translate(-2px, -3px); opacity: 0.72; }
+            80% { transform: translate(2px, 2px); opacity: 1; }
+            100% { transform: translate(0); opacity: 1; }
+        }
+        .animate-glitch {
+            animation: glitch 0.16s infinite;
+        }
+
+        @keyframes blink {
+            0%, 49% { opacity: 1; }
+            50%, 100% { opacity: 0; }
+        }
+        .rec-dot {
+            animation: blink 1.2s infinite;
+        }
+
+        /* 점프스케어 흔들림 및 색상 반전 연출 */
+        @keyframes jumpscare-shake {
+            0% { transform: scale(1.0) translate(0, 0); filter: contrast(2) saturate(2); }
+            15% { transform: scale(1.18) translate(-12px, 8px); filter: invert(0.15) contrast(3); }
+            30% { transform: scale(1.12) translate(14px, -10px); filter: invert(0) contrast(2.5); }
+            45% { transform: scale(1.22) translate(-10px, -12px); filter: invert(0.2) contrast(3); }
+            60% { transform: scale(1.15) translate(12px, 10px); filter: invert(0) contrast(2); }
+            80% { transform: scale(1.2) translate(-8px, 6px); filter: invert(0.1) contrast(3); }
+            100% { transform: scale(1.1) translate(0, 0); filter: contrast(2); }
+        }
+        .animate-jumpscare {
+            animation: jumpscare-shake 0.11s infinite;
+        }
+
+        /* 가상 아날로그 조이스틱 스타일 */
+        #joystick-base {
+            background: radial-gradient(circle, rgba(24, 24, 27, 0.35) 0%, rgba(9, 9, 11, 0.65) 100%);
+            border: 2px solid rgba(251, 191, 36, 0.32);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), inset 0 0 18px rgba(251, 191, 36, 0.08);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            touch-action: none;
+        }
+        #joystick-base.active {
+            border-color: rgba(251, 191, 36, 0.72);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), inset 0 0 22px rgba(251, 191, 36, 0.22);
+        }
+        #joystick-thumb {
+            background: radial-gradient(circle at 35% 35%, rgba(254, 243, 199, 0.85), rgba(217, 119, 6, 0.65));
+            border: 2px solid rgba(253, 230, 138, 0.8);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+            will-change: transform;
+        }
+
+        /* 모바일 액션 버튼 유리질감 & 입체 효과 */
+        .mobile-btn {
+            backdrop-filter: blur(5px);
+            -webkit-backdrop-filter: blur(5px);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+            transition: transform 0.08s ease, background-color 0.12s ease, border-color 0.12s ease;
+            touch-action: none;
+        }
+        .mobile-btn:active {
+            transform: scale(0.92);
+        }
+
+        /* 인트로 스토리 오버레이 가로/세로 모바일 스크롤 허용 */
+        .story-scroll {
+            touch-action: pan-y;
+            overflow-y: auto;
+        }
+
+        /* 시점 회전 중 중앙 미세 크로스헤어 */
+        .cam-reticle {
+            pointer-events: none;
+        }
+        /* 세로 폰: 레벨 표시가 조작 버튼 밑에 깔리지 않게 위로 */
+        @media (orientation: portrait) { #level-wrap { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 6.6rem); } #interact-prompt { top: 24%; } }
+        #interact-prompt { animation: none; }
+        /* 눈부심에 민감한 분을 위해 번쩍임을 줄임 */
+        @media (prefers-reduced-motion: reduce) { .animate-jumpscare, .animate-glitch, .danger-vignette, .animate-pulse, .rec-dot { animation: none !important; } }
+        @media (orientation: landscape) and (max-height: 430px) { #story-scene { height: 6.5rem; margin-bottom: .5rem; } #story-text { min-height: 60px; font-size: .9rem; } #mobile-tip { display: none; } #btn-next-story { margin-top: .5rem; padding-top: .6rem; padding-bottom: .6rem; } }
+    </style>
+</head>
+<body class="relative text-amber-100">
+
+    <!-- 1인칭 3D 캔버스 (시점 드래그 터치 영역 겸용) -->
+    <div id="canvas-container" class="fixed inset-0 z-0"></div>
+
+    <!-- 위험 상태 붉은 테두리 오버레이 -->
+    <div id="danger-vignette" class="hidden fixed inset-0 z-[9] danger-vignette"></div>
+
+    <!-- 캠코더(파운드 푸티지) UI 오버레이 -->
+    <div id="vhs-ui" class="hidden vhs-overlay fixed inset-0 z-10 safe-pad-hud flex flex-col justify-between">
+        <!-- 상단 HUD 영역 -->
+        <div class="flex justify-between items-start gap-2 text-[11px] sm:text-xs font-bold tracking-wider drop-shadow">
+            <!-- 좌측: REC + 정신력/스태미나 게이지 -->
+            <div class="space-y-1.5 min-w-[116px] sm:min-w-[148px]">
+                <div class="flex items-center gap-1.5 text-red-500">
+                    <span class="w-2.5 h-2.5 bg-red-600 rounded-full rec-dot inline-block"></span>
+                    <span>REC [VHS-96]</span>
+                </div>
+                <div class="space-y-1">
+                    <div>
+                        <div class="flex justify-between text-[9px] sm:text-[10px] text-amber-200/85 mb-0.5">
+                            <span>SANITY</span><span id="sanity-val">100%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-black/70 border border-amber-300/35 rounded-full overflow-hidden">
+                            <div id="sanity-bar" class="h-full bg-amber-300 transition-all duration-150" style="width: 100%;"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[9px] sm:text-[10px] text-sky-200/85 mb-0.5">
+                            <span>STAMINA</span><span id="stamina-val">100%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-black/70 border border-sky-300/35 rounded-full overflow-hidden">
+                            <div id="stamina-bar" class="h-full bg-sky-400 transition-all duration-100" style="width: 100%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 우측: 타이머, 상태, 빠른 유틸 버튼(음소거/전체화면/설정) -->
+            <div class="flex flex-col items-end gap-1.5 pointer-events-auto">
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-mute" aria-label="소리 켜기/끄기" class="mobile-btn w-9 h-9 rounded-lg bg-zinc-950/75 border border-amber-300/35 flex items-center justify-center text-sm text-amber-200">
+                        🔊
+                    </button>
+                    <button id="btn-fullscreen" aria-label="전체화면 전환" class="mobile-btn w-9 h-9 rounded-lg bg-zinc-950/75 border border-amber-300/35 flex items-center justify-center text-sm text-amber-200">
+                        ⛶
+                    </button>
+                    <button id="btn-settings" aria-label="설정 및 일시정지" class="mobile-btn w-9 h-9 rounded-lg bg-zinc-950/75 border border-amber-300/35 flex items-center justify-center text-sm text-amber-200">
+                        ⚙
+                    </button>
+                </div>
+                <div class="text-right text-[10px] sm:text-[11px] text-amber-200/85 leading-tight">
+                    <div id="cam-time">00:00:00</div>
+                    <div id="flashlight-status" class="text-emerald-300">LIGHT: ON</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 중앙 크로스헤어 & 위험 경고 텍스트 -->
+        <div class="cam-reticle relative flex flex-col items-center justify-center flex-1">
+            <div id="danger-warning" class="hidden absolute top-4 px-3 py-1 rounded-full bg-red-950/75 border border-red-500/70 text-red-400 font-bold text-xs sm:text-base tracking-widest animate-pulse shadow-[0_0_16px_rgba(239,68,68,0.65)]">
+                ⚠ ENTITY NEARBY - RUN!
+            </div>
+            <!-- 은은한 캠코더 조준점 -->
+            <div class="w-1.5 h-1.5 rounded-full bg-amber-100/35 border border-black/40"></div>
+        </div>
+
+        <!-- 하단 중앙 레벨 표시 (좌/우 컨트롤러를 피하도록 중앙 정렬) -->
+        <div id="level-wrap" class="flex flex-col items-center justify-end pb-1">
+            <div id="level-label" class="px-2.5 py-0.5 rounded bg-black/45 text-[10px] sm:text-xs text-amber-200/85 tracking-widest border border-amber-300/20">
+                LEVEL 0 - "THE LOBBY"
+            </div>
+        </div>
+    </div>
+
+    <!-- 상호작용 배너 (탭 가능 + 우측 액션 버튼과 연동) -->
+    <button id="interact-prompt" class="hidden fixed top-[18%] sm:top-auto sm:bottom-24 left-1/2 -translate-x-1/2 z-20 mobile-btn bg-black/85 border border-amber-400/80 px-4 py-2 rounded-xl text-amber-200 text-xs sm:text-sm font-bold tracking-wider animate-pulse max-w-[85vw] truncate">
+        [탭] 상호작용
+    </button>
+
+    <!-- 모바일 전용 멀티터치 컨트롤러 (좌: 아날로그 조이스틱 / 우: 액션 버튼 클러스터) -->
+    <div id="mobile-controls" class="hidden fixed inset-0 z-20 pointer-events-none">
+        <!-- 좌측 하단: 가상 아날로그 조이스틱 -->
+        <div id="joystick-zone" class="fixed safe-pos-left w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center pointer-events-auto">
+            <div id="joystick-base" class="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full flex items-center justify-center">
+                <!-- 방향 가이드 마크 -->
+                <span class="absolute top-1.5 text-[10px] text-amber-200/40 font-bold">▲</span>
+                <span class="absolute bottom-1.5 text-[10px] text-amber-200/40 font-bold">▼</span>
+                <span class="absolute left-2 text-[10px] text-amber-200/40 font-bold">◀</span>
+                <span class="absolute right-2 text-[10px] text-amber-200/40 font-bold">▶</span>
+                <!-- 이동되는 스틱 썸 -->
+                <div id="joystick-thumb" class="w-12 h-12 sm:w-14 sm:h-14 rounded-full pointer-events-none"></div>
+            </div>
+        </div>
+
+        <!-- 우측 하단: 엄지손가락 최적화 액션 버튼 -->
+        <div class="fixed safe-pos-right flex flex-col items-end gap-3 pointer-events-auto">
+            <!-- 상호작용 대상 근처에서만 강조 표시되는 액션 버튼 -->
+            <button id="btn-interact" class="hidden mobile-btn w-16 h-16 rounded-full bg-amber-500/35 border-2 border-amber-300 text-amber-100 flex flex-col items-center justify-center shadow-[0_0_20px_rgba(251,191,36,0.5)] animate-pulse">
+                <span class="text-lg leading-none">✋</span>
+                <span class="text-[9px] font-bold tracking-tight mt-0.5">ACTION</span>
+            </button>
+
+            <div class="flex items-end gap-3">
+                <!-- 손전등 토글 버튼 -->
+                <button id="btn-flash" class="mobile-btn w-14 h-14 rounded-full bg-zinc-950/75 border-2 border-emerald-400/70 text-emerald-200 flex flex-col items-center justify-center">
+                    <span class="text-lg leading-none">🔦</span>
+                    <span class="text-[9px] font-bold mt-0.5">LIGHT</span>
+                </button>
+                <!-- 달리기 토글 버튼 (한 손가락으로 편하게 대시 가능) -->
+                <button id="btn-run" class="mobile-btn w-16 h-16 rounded-full bg-zinc-950/75 border-2 border-sky-400/70 text-sky-200 flex flex-col items-center justify-center">
+                    <span class="text-xl leading-none">🏃</span>
+                    <span id="btn-run-label" class="text-[9px] font-bold mt-0.5">RUN</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 모바일 설정 / 일시정지 모달 -->
+    <div id="settings-overlay" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-40 flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-zinc-950/95 border border-amber-400/45 rounded-2xl p-5 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-center border-b border-amber-300/20 pb-2">
+                <h3 class="text-amber-300 font-bold tracking-widest text-sm">PAUSE // SETTINGS</h3>
+                <button id="btn-close-settings" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-amber-100">✕</button>
+            </div>
+
+            <!-- 시점 감도 슬라이더 -->
+            <div class="space-y-1.5">
+                <div class="flex justify-between text-xs text-amber-100/90">
+                    <span>시점 회전 감도</span>
+                    <span id="sens-val">1.0x</span>
+                </div>
+                <input id="sens-slider" type="range" min="0.4" max="2.2" step="0.1" value="1.0" class="w-full accent-amber-400 h-2 bg-zinc-800 rounded-lg cursor-pointer">
+            </div>
+
+            <!-- 토글 옵션들 -->
+            <div class="space-y-2.5 text-xs">
+                <label class="flex justify-between items-center cursor-pointer py-1">
+                    <span class="text-amber-100/90">진동(햅틱) 피드백</span>
+                    <input id="opt-haptics" type="checkbox" checked class="w-5 h-5 accent-amber-400 rounded">
+                </label>
+                <label class="flex justify-between items-center cursor-pointer py-1">
+                    <span class="text-amber-100/90">조이스틱 끝까지 밀어 자동 달리기</span>
+                    <input id="opt-autorun" type="checkbox" checked class="w-5 h-5 accent-sky-400 rounded">
+                </label>
+                <label class="flex justify-between items-center cursor-pointer py-1">
+                    <span class="text-amber-100/90">상하 시점 반전 (Invert Y)</span>
+                    <input id="opt-inverty" type="checkbox" class="w-5 h-5 accent-amber-400 rounded">
+                </label>
+            </div>
+
+            <div class="text-[10px] text-zinc-400 bg-zinc-900/70 rounded-xl p-2.5 leading-relaxed">
+                • <b>좌측 스틱</b>: 360° 이동<br>
+                • <b>화면 드래그</b>: 시점 회전 (이동 중 동시 터치 가능)<br>
+                • <b>RUN 버튼</b>: 탭하여 달리기 ON/OFF 전환
+            </div>
+
+            <div class="flex gap-2 pt-1">
+                <button id="btn-resume" class="flex-1 py-2.5 rounded-xl bg-amber-600/80 hover:bg-amber-500/80 text-zinc-950 font-bold text-xs tracking-wider active:scale-95">계속하기</button>
+                <button id="btn-restart-from-pause" class="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-red-400/50 text-red-300 font-bold text-xs tracking-wider active:scale-95">처음부터</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 엔티티 포획 시 점프스케어 오버레이 -->
+    <div id="jumpscare-overlay" class="hidden fixed inset-0 bg-black z-50 flex items-center justify-center overflow-hidden">
+        <div class="w-full h-full flex items-center justify-center bg-red-950/85 animate-jumpscare">
+            <svg id="jumpscare-svg" viewBox="0 0 200 200" class="w-[82vmin] h-[82vmin] drop-shadow-[0_0_40px_rgba(255,0,0,0.9)]"></svg>
+        </div>
+        <div class="fixed inset-0 pointer-events-none vhs-overlay opacity-90"></div>
+    </div>
+
+    <!-- 게임 오버 오버레이 -->
+    <div id="gameover-overlay" class="hidden fixed inset-0 bg-black/95 z-40 flex flex-col items-center justify-center p-6 text-center safe-pad-hud">
+        <div class="text-red-500 text-xs tracking-[0.4em] mb-2 animate-pulse">SIGNAL LOST</div>
+        <h2 id="gameover-title" class="text-3xl sm:text-5xl font-bold text-red-600 mb-3 tracking-widest animate-glitch">CAPTURED</h2>
+        <p id="gameover-desc" class="text-amber-100/85 text-xs sm:text-sm mb-7 max-w-sm leading-relaxed">당신은 백룸의 정체불명의 엔티티에게 붙잡혀 사라졌습니다.</p>
+        <button id="btn-retry" class="mobile-btn px-8 py-3.5 bg-red-900/60 hover:bg-red-800/75 border-2 border-red-500 text-red-100 rounded-xl tracking-widest text-sm font-bold">
+            다시 탈출 시도
+        </button>
+    </div>
+
+    <!-- 탈출 성공 오버레이 -->
+    <div id="escape-overlay" class="hidden fixed inset-0 bg-emerald-950/95 z-40 flex flex-col items-center justify-center p-6 text-center safe-pad-hud">
+        <div class="text-emerald-400 text-xs tracking-[0.4em] mb-2">REALITY RESTORED</div>
+        <h2 class="text-3xl sm:text-5xl font-bold text-emerald-300 mb-3 tracking-widest">ESCAPED</h2>
+        <p class="text-emerald-100/90 text-xs sm:text-sm mb-2 max-w-sm leading-relaxed">Level 37(Poolrooms) 가장 깊은 곳의 EXIT 문을 통해 무사히 현실로 돌아왔습니다.</p>
+        <p id="escape-time-record" class="text-emerald-300/90 text-xs font-bold mb-7 tracking-widest">생존 기록: 00:00:00</p>
+        <button id="btn-replay" class="mobile-btn px-8 py-3.5 bg-emerald-800/70 hover:bg-emerald-700/85 border-2 border-emerald-400 text-emerald-100 rounded-xl tracking-widest text-sm font-bold">
+            처음부터 다시하기
+        </button>
+    </div>
+
+    <!-- 인트로 스토리 오버레이 (모바일 세로/가로 화면 모두 버튼이 잘리지 않게 스크롤 대응) -->
+    <div id="story-overlay" class="fixed inset-0 bg-black z-30 story-scroll safe-pad-hud flex flex-col items-center justify-center text-center">
+        <div class="max-w-lg w-full py-4 my-auto flex flex-col items-center">
+            <div class="flex flex-wrap items-center justify-center gap-2 mb-2.5">
+                <span id="story-badge" class="text-[11px] tracking-[0.28em] text-amber-400/75">ARCHIVED FOOTAGE // 1996</span>
+                <span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] text-amber-300">MOBILE EDITION</span>
+            </div>
+
+            <!-- 스토리 상황별 장면(SVG 일러스트) 박스 -->
+            <div id="story-scene" class="w-full h-36 sm:h-48 mb-4 rounded-2xl border border-amber-400/35 bg-zinc-950 overflow-hidden flex items-center justify-center shadow-[0_0_30px_rgba(245,158,11,0.14)] relative"></div>
+
+            <p id="story-text" class="text-sm sm:text-lg text-amber-50 leading-relaxed min-h-[82px] break-keep flex items-center justify-center font-medium whitespace-pre-line px-1"></p>
+
+            <!-- 모바일 플레이 팁 (첫 화면에 노출) -->
+            <div id="mobile-tip" class="mt-3 px-3 py-1.5 rounded-xl bg-zinc-900/80 border border-amber-400/20 text-[10px] sm:text-xs text-amber-200/75">
+                ⚠ 갑자기 놀라는 장면과 번쩍임이 있어요<br>🎧 이어폰 · 가로 화면을 추천해요
+            </div>
+
+            <p id="credit" class="mt-2 text-[10px] text-zinc-500">인터넷 괴담 '백룸'과 백룸 위키 설정을 바탕으로 한 비공식 팬 게임</p>
+            <button id="btn-next-story" class="mobile-btn mt-4 w-full sm:w-auto px-8 py-3.5 bg-amber-900/50 hover:bg-amber-800/70 border-2 border-amber-400/60 text-amber-100 rounded-xl tracking-widest text-sm font-bold">
+                계속 (다음)
+            </button>
+        </div>
+    </div>
+
+<script>
+(() => {
+    // =========================================================================
+    // 0. 모바일 환경 설정 & 유틸리티 (진동 피드백, 전체화면, 오디오 엔진)
+    // =========================================================================
+    const settings = {
+        sensitivity: 1.0,
+        haptics: true,
+        autoRunOnEdge: true,
+        invertY: false,
+        muted: false
+    };
+
+    // 안전한 모바일 햅틱 진동 호출
+    function vibrate(pattern) {
+        if (!settings.haptics) return;
+        try {
+            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                navigator.vibrate(pattern);
+            }
+        } catch (e) {
+            // 진동 미지원 브라우저 무시
+        }
+    }
+
+    // 전체화면 토글 (안드로이드/데스크톱 지원, 미지원 iOS는 조용히 무시)
+    function toggleFullscreen() {
+        try {
+            const docEl = document.documentElement;
+            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+                if (docEl.requestFullscreen) docEl.requestFullscreen().catch(() => {});
+                else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+                else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            }
+        } catch (e) {}
+    }
+
+    // 모바일 웹 오디오 통합 엔진 (iOS Safari 자동재생 제한 우회를 위해 단일 AudioContext 재사용)
+    let audioCtx = null;
+    let masterGain = null;
+    let bgmIntervalId = null;
+    let audioInitialized = false;
+
+    function unlockAndStartAudio() {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+
+            if (!audioCtx) {
+                audioCtx = new AudioCtx();
+                masterGain = audioCtx.createGain();
+                masterGain.gain.value = settings.muted ? 0 : 1;
+                masterGain.connect(audioCtx.destination);
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+
+            if (audioInitialized) return;
+            audioInitialized = true;
+
+            // 형광등 60Hz 저주파 험(Hum) 사운드
+            const humOsc = audioCtx.createOscillator();
+            const humGain = audioCtx.createGain();
+            humOsc.type = 'sawtooth';
+            humOsc.frequency.value = 60;
+            const humFilter = audioCtx.createBiquadFilter();
+            humFilter.type = 'lowpass';
+            humFilter.frequency.value = 140;
+            humGain.gain.value = 0.036;
+            humOsc.connect(humFilter);
+            humFilter.connect(humGain);
+            humGain.connect(masterGain);
+            humOsc.start();
+
+            // 몽환적이고 기괴한 'Number 8' 8음계 루프 멜로디
+            const notes = [261.63, 246.94, 220.00, 196.00, 185.00, 196.00, 146.83, 130.81];
+            let noteIdx = 0;
+            bgmIntervalId = setInterval(() => {
+                if (!audioCtx || audioCtx.state !== 'running' || isPaused || isGameOver || isEscaped) return;
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = notes[noteIdx % notes.length];
+                gain.gain.setValueAtTime(0.055, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+                osc.connect(gain);
+                gain.connect(masterGain);
+                osc.start(now);
+                osc.stop(now + 1.45);
+                noteIdx++;
+            }, 1150);
+        } catch (e) {
+            console.warn('Audio init skipped:', e);
+        }
+    }
+
+    // 발소리 합성 효과음 (Level 0: 젖은 카펫 / Level 37: 얕은 수영장 물소리)
+    function playFootstepSound(isSprinting) {
+        if (!audioCtx || audioCtx.state !== 'running' || settings.muted) return;
+        try {
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            if (currentLevel === 0) {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(isSprinting ? 105 : 82, now);
+                osc.frequency.exponentialRampToValueAtTime(36, now + 0.08);
+                gain.gain.setValueAtTime(isSprinting ? 0.09 : 0.05, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            } else {
+                // 수영장 찰박이는 물소리 느낌
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(isSprinting ? 480 : 340, now);
+                osc.frequency.exponentialRampToValueAtTime(140, now + 0.11);
+                gain.gain.setValueAtTime(isSprinting ? 0.065 : 0.04, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+            }
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(now);
+            osc.stop(now + 0.13);
+        } catch (e) {}
+    }
+
+    // 간단한 UI 효과음 (손전등 딸깍, 아이템 획득)
+    function playClickSound(freq = 680, duration = 0.05) {
+        if (!audioCtx || audioCtx.state !== 'running' || settings.muted) return;
+        try {
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(freq, now);
+            osc.frequency.exponentialRampToValueAtTime(freq * 0.4, now + duration);
+            gain.gain.setValueAtTime(0.05, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(now);
+            osc.stop(now + duration + 0.01);
+        } catch (e) {}
+    }
+
+    // 점프스케어 기괴한 비명 사운드 (단일 오디오 컨텍스트 사용으로 모바일 재생 보장)
+    function playJumpscareSound() {
+        try {
+            if (!audioCtx) unlockAndStartAudio();
+            if (!audioCtx || settings.muted) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+            const now = audioCtx.currentTime;
+            [180, 620, 940].forEach((freq, i) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = i === 0 ? 'sawtooth' : 'square';
+                osc.frequency.setValueAtTime(freq, now);
+                osc.frequency.exponentialRampToValueAtTime(freq * 0.42, now + 0.9);
+                gain.gain.setValueAtTime(0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+                osc.connect(gain);
+                gain.connect(masterGain);
+                osc.start(now);
+                osc.stop(now + 0.98);
+            });
+        } catch (e) {}
+    }
+
+    // =========================================================================
+    // 1. 인트로 스토리 진행 로직 (실사 파운드 푸티지 연출 & 장면 SVG)
+    // =========================================================================
+    const stories = [
+        "[1996.10.14 PM 11:42]\n집으로 가는 평소 골목길. 가로등이 한 번 깜빡이더니 주변 소리가 뚝 끊겼다.",
+        "아스팔트를 밟았는데, 콘크리트가 아니라 젖은 스펀지처럼 발목까지 푹 꺼져 들어갔다.",
+        "숨을 쉴 틈도 없이 시야가 뒤집혔다. 떨어지는 동안 벽지가 내 살을 스치는 느낌이 났다.",
+        "\"여... 여기가 어디야? 카메라 녹화는 아직 되고 있나...?\"\n— 현상명: 노클립(Noclip)",
+        "정신을 차렸을 땐 축축한 카펫과 60Hz로 울리는 형광등, 그리고 끝없는 누런 복도뿐이었다.",
+        "[모바일 생존 수칙]\n• 왼쪽 스틱으로 이동, 빈 화면 드래그로 시점을 회전하세요.\n• 정신력이 떨어지면 '아몬드 워터'를 찾으세요.\n• 지하 수영장(Level 37) 가장 깊은 곳에 EXIT가 있습니다."
+    ];
+
+    const storyScenes = [
+        `<svg viewBox="0 0 320 160" class="w-full h-full">
+            <defs>
+                <radialGradient id="lamp" cx="50%" cy="22%" r="55%">
+                    <stop offset="0%" stop-color="#fef3c7" stop-opacity="0.95"/>
+                    <stop offset="30%" stop-color="#d97706" stop-opacity="0.35"/>
+                    <stop offset="100%" stop-color="#050505" stop-opacity="0"/>
+                </radialGradient>
+                <linearGradient id="wetRoad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#09090b"/>
+                    <stop offset="100%" stop-color="#1f2937"/>
+                </linearGradient>
+            </defs>
+            <rect width="320" height="160" fill="#07090e"/>
+            <polygon points="0,160 115,82 205,82 320,160" fill="url(#wetRoad)"/>
+            <rect x="0" y="0" width="96" height="160" fill="#0c0f14"/>
+            <rect x="224" y="0" width="96" height="160" fill="#0c0f14"/>
+            <line x1="160" y1="24" x2="160" y2="85" stroke="#1e293b" stroke-width="4"/>
+            <ellipse cx="160" cy="36" rx="110" ry="80" fill="url(#lamp)"/>
+            <rect x="148" y="20" width="24" height="5" rx="2" fill="#fef9c3"/>
+            <ellipse cx="160" cy="128" rx="34" ry="8" fill="#d97706" opacity="0.18"/>
+            <text x="12" y="16" fill="#ef4444" font-size="9" font-family="monospace">● REC</text>
+            <text x="236" y="16" fill="#fef3c7" font-size="8" font-family="monospace" opacity="0.7">23:42:08</text>
+        </svg>`,
+        `<svg viewBox="0 0 320 160" class="w-full h-full">
+            <defs>
+                <radialGradient id="voidHole" cx="50%" cy="68%" r="52%">
+                    <stop offset="0%" stop-color="#000000"/>
+                    <stop offset="65%" stop-color="#0a0a0a"/>
+                    <stop offset="100%" stop-color="#27272a"/>
+                </radialGradient>
+            </defs>
+            <rect width="320" height="160" fill="url(#voidHole)"/>
+            <line x1="0" y1="30" x2="115" y2="120" stroke="#3f3f46" stroke-width="2"/>
+            <line x1="320" y1="30" x2="205" y2="120" stroke="#3f3f46" stroke-width="2"/>
+            <ellipse cx="160" cy="112" rx="95" ry="22" fill="#000" stroke="#52525b" stroke-width="2" stroke-dasharray="14 6"/>
+            <ellipse cx="160" cy="114" rx="58" ry="12" fill="#000" stroke="#f59e0b" stroke-width="1" opacity="0.4"/>
+            <text x="12" y="16" fill="#ef4444" font-size="9" font-family="monospace">● REC [ERR]</text>
+            <text x="236" y="16" fill="#fef3c7" font-size="8" font-family="monospace" opacity="0.7">23:42:11</text>
+        </svg>`,
+        `<svg viewBox="0 0 320 160" class="w-full h-full">
+            <rect width="320" height="160" fill="#18140d"/>
+            <g opacity="0.55">
+                <rect x="0" y="18" width="320" height="6" fill="#a18d4b"/>
+                <rect x="0" y="54" width="320" height="14" fill="#d4be72"/>
+                <rect x="0" y="102" width="320" height="9" fill="#5e5025"/>
+                <rect x="0" y="132" width="320" height="5" fill="#fef3c7" opacity="0.6"/>
+            </g>
+            <text x="158" y="88" fill="#fef3c7" font-size="14" font-family="monospace" text-anchor="middle" letter-spacing="3" opacity="0.85">TRACKING ERROR</text>
+            <text x="162" y="89" fill="#ef4444" font-size="14" font-family="monospace" text-anchor="middle" letter-spacing="3" opacity="0.5">TRACKING ERROR</text>
+        </svg>`,
+        `<svg viewBox="0 0 320 160" class="w-full h-full">
+            <rect width="320" height="160" fill="#050505"/>
+            <rect x="24" y="28" width="272" height="104" fill="none" stroke="#71717a" stroke-width="1.5" stroke-dasharray="6 4"/>
+            <line x1="0" y1="62" x2="320" y2="62" stroke="#ef4444" stroke-width="1" opacity="0.35"/>
+            <line x1="0" y1="98" x2="320" y2="98" stroke="#facc15" stroke-width="1" opacity="0.35"/>
+            <text x="158" y="86" fill="#e4e4e7" font-size="24" font-family="monospace" text-anchor="middle" font-weight="bold" letter-spacing="4">NO-CLIP</text>
+            <text x="162" y="85" fill="#ef4444" font-size="24" font-family="monospace" text-anchor="middle" font-weight="bold" letter-spacing="4" opacity="0.6">NO-CLIP</text>
+            <text x="160" y="114" fill="#a1a1aa" font-size="9" font-family="monospace" text-anchor="middle">REALITY BOUNDARY BREACHED</text>
+        </svg>`,
+        `<svg viewBox="0 0 320 160" class="w-full h-full">
+            <defs>
+                <linearGradient id="wallL" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#8c7a3d"/>
+                    <stop offset="100%" stop-color="#4d421f"/>
+                </linearGradient>
+                <linearGradient id="wallR" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#4a3f1e"/>
+                    <stop offset="100%" stop-color="#7a6932"/>
+                </linearGradient>
+                <linearGradient id="carpet" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#362e14"/>
+                    <stop offset="100%" stop-color="#75632f"/>
+                </linearGradient>
+            </defs>
+            <rect width="320" height="160" fill="#a8944f"/>
+            <polygon points="0,0 132,62 132,98 0,160" fill="url(#wallL)"/>
+            <polygon points="320,0 188,62 188,98 320,160" fill="url(#wallR)"/>
+            <polygon points="0,160 132,98 188,98 320,160" fill="url(#carpet)"/>
+            <rect x="132" y="62" width="56" height="36" fill="#2e2711"/>
+            <rect x="118" y="8" width="84" height="10" fill="#fef9c3" opacity="0.9"/>
+            <rect x="138" y="34" width="44" height="6" fill="#fef9c3" opacity="0.65"/>
+            <rect x="150" y="50" width="20" height="3" fill="#fef9c3" opacity="0.4"/>
+            <text x="12" y="16" fill="#ef4444" font-size="9" font-family="monospace">● REC</text>
+            <text x="236" y="16" fill="#fef3c7" font-size="8" font-family="monospace" opacity="0.7">LEVEL 0</text>
+        </svg>`,
+        `<svg viewBox="0 0 320 160" class="w-full h-full">
+            <rect width="320" height="160" fill="#041012"/>
+            <g transform="translate(96,80)">
+                <rect x="-13" y="-26" width="26" height="50" rx="4" fill="#93c5fd" opacity="0.35" stroke="#7dd3fc" stroke-width="1.5"/>
+                <rect x="-11" y="-6" width="22" height="28" fill="#38bdf8" opacity="0.4"/>
+                <rect x="-6" y="-34" width="12" height="8" fill="#0369a1"/>
+                <text x="0" y="42" fill="#7dd3fc" font-size="9" font-family="monospace" text-anchor="middle">ALMOND WATER</text>
+            </g>
+            <g transform="translate(224,80)">
+                <rect x="-24" y="-34" width="48" height="66" fill="#091f1a" stroke="#10b981" stroke-width="1.5"/>
+                <rect x="-16" y="-22" width="32" height="12" fill="#10b981" opacity="0.9"/>
+                <text x="0" y="-12" fill="#022c22" font-size="9" font-family="monospace" text-anchor="middle" font-weight="bold">EXIT</text>
+                <text x="0" y="44" fill="#6ee7b7" font-size="9" font-family="monospace" text-anchor="middle">LEVEL 37</text>
+            </g>
+            <line x1="160" y1="24" x2="160" y2="136" stroke="#1f2937" stroke-width="1" stroke-dasharray="4 4"/>
+        </svg>`
+    ];
+
+    let storyIdx = 0;
+    const storyTextEl = document.getElementById('story-text');
+    const storySceneEl = document.getElementById('story-scene');
+    const storyOverlay = document.getElementById('story-overlay');
+    const btnNext = document.getElementById('btn-next-story');
+
+    storyTextEl.innerText = stories[0];
+    storySceneEl.innerHTML = storyScenes[0];
+
+    btnNext.addEventListener('click', () => {
+        vibrate(18);
+        // 사용자 터치 제스처 시점에 오디오 컨텍스트 즉시 잠금 해제
+        unlockAndStartAudio();
+
+        storyIdx++;
+        if (storyIdx < stories.length) {
+            storyTextEl.innerText = stories[storyIdx];
+            storySceneEl.innerHTML = storyScenes[storyIdx];
+            if (storyIdx === 3) {
+                storyOverlay.classList.add('animate-glitch');
+                vibrate([40, 30, 60]);
+                setTimeout(() => storyOverlay.classList.remove('animate-glitch'), 650);
+            }
+            if (storyIdx === stories.length - 1) {
+                btnNext.innerText = '백룸으로 진입 (게임 시작)';
+            }
+        } else {
+            storyOverlay.classList.add('hidden');
+            document.getElementById('vhs-ui').classList.remove('hidden');
+            document.getElementById('mobile-controls').classList.remove('hidden');
+            startTimer();
+        }
+    });
+
+    // =========================================================================
+    // 2. 캠코더 타이머 및 게임 상태 변수
+    // =========================================================================
+    let elapsedSec = 0;
+    let timerIntervalId = null;
+    let isGameOver = false;
+    let isEscaped = false;
+    let isPaused = false;
+    let isJumpscaring = false;
+    let sanity = 100;
+    let stamina = 100;
+    let sprintLocked = false;
+    let lastVibrateHeartbeat = 0;
+
+    function formatTime(total) {
+        const h = String(Math.floor(total / 3600)).padStart(2, '0');
+        const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+        const s = String(total % 60).padStart(2, '0');
+        return `${h}:${m}:${s}`;
+    }
+
+    function startTimer() {
+        if (timerIntervalId) return;
+        const timeEl = document.getElementById('cam-time');
+        timerIntervalId = setInterval(() => {
+            if (isPaused || isGameOver || isEscaped) return;
+            elapsedSec++;
+            timeEl.innerText = formatTime(elapsedSec);
+        }, 1000);
+    }
+
+    // 점프스케어 연출 실행
+    function triggerJumpscare(entType, title, desc) {
+        if (isJumpscaring || isGameOver) return;
+        isJumpscaring = true;
+        isGameOver = true;
+        resetInputs();
+
+        dangerWarningEl.classList.add('hidden');
+        dangerVignetteEl.classList.add('hidden');
+        interactPrompt.classList.add('hidden');
+        btnInteract.classList.add('hidden');
+
+        const svgEl = document.getElementById('jumpscare-svg');
+        if (entType === 'smiler') {
+            svgEl.innerHTML = `
+                <circle cx="65" cy="70" r="18" fill="#ffffff"/>
+                <circle cx="135" cy="70" r="18" fill="#ffffff"/>
+                <path d="M35 120 Q100 185 165 120" stroke="#ffffff" stroke-width="14" fill="none" stroke-linecap="round"/>
+                <path d="M55 130 L55 152 M78 142 L78 164 M100 146 L100 168 M122 142 L122 164 M145 130 L145 152" stroke="#000000" stroke-width="5"/>
+            `;
+        } else {
+            svgEl.innerHTML = `
+                <ellipse cx="100" cy="100" rx="68" ry="86" fill="#090909" stroke="#ef4444" stroke-width="4"/>
+                <circle cx="72" cy="80" r="11" fill="#ff1111"/>
+                <circle cx="128" cy="80" r="11" fill="#ff1111"/>
+                <ellipse cx="100" cy="140" rx="34" ry="28" fill="#000" stroke="#ef4444" stroke-width="3"/>
+                <line x1="74" y1="128" x2="126" y2="152" stroke="#ffffff" stroke-width="3" opacity="0.6"/>
+            `;
+        }
+
+        const jsOverlay = document.getElementById('jumpscare-overlay');
+        jsOverlay.classList.remove('hidden');
+        playJumpscareSound();
+        vibrate([120, 40, 180, 40, 260]);
+
+        setTimeout(() => {
+            jsOverlay.classList.add('hidden');
+            isJumpscaring = false;
+            gameOverTitle.innerText = title;
+            gameOverDesc.innerText = desc;
+            gameOverOverlay.classList.remove('hidden');
+        }, 1050);
+    }
+
+    // =========================================================================
+    // 3. Three.js 1인칭 백룸(Level 0 & Level 37) 씬 구성
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xc9b468);
+    scene.fog = new THREE.FogExp2(0x9e8c4b, 0.125);
+
+    // 세로/가로 모바일 비율에 따라 FOV 자동 최적화 (세로 화면에서 답답함 해소)
+    function getResponsiveFOV() {
+        return window.innerHeight > window.innerWidth ? 84 : 74;
+    }
+
+    const camera = new THREE.PerspectiveCamera(getResponsiveFOV(), window.innerWidth / window.innerHeight, 0.1, 90);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    // 모바일 발열/배터리 절약 및 부드러운 프레임 유지를 위해 픽셀 비율 상한 1.5 적용
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    container.appendChild(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xfff2b2, 0.55);
+    scene.add(ambientLight);
+
+    // 손전등
+    let flashlightOn = true;
+    const flashlight = new THREE.PointLight(0xfff7cc, 1.1, 20);
+    camera.add(flashlight);
+    scene.add(camera);
+
+    const flashlightStatusEl = document.getElementById('flashlight-status');
+    const btnFlash = document.getElementById('btn-flash');
+    function toggleFlashlight() {
+        flashlightOn = !flashlightOn;
+        flashlight.intensity = flashlightOn ? 1.1 : 0;
+        flashlightStatusEl.innerText = flashlightOn ? 'LIGHT: ON' : 'LIGHT: OFF';
+        flashlightStatusEl.className = flashlightOn ? 'text-emerald-300' : 'text-zinc-500';
+        btnFlash.className = flashlightOn
+            ? 'mobile-btn w-14 h-14 rounded-full bg-zinc-950/75 border-2 border-emerald-400/80 text-emerald-200 flex flex-col items-center justify-center'
+            : 'mobile-btn w-14 h-14 rounded-full bg-zinc-950/60 border-2 border-zinc-600/70 text-zinc-400 flex flex-col items-center justify-center';
+        playClickSound(flashlightOn ? 740 : 420, 0.045);
+        vibrate(15);
+    }
+
+    // 절차적 텍스처 생성 (외부 이미지 없이 캔버스로 생성)
+    function createNoiseTexture(baseColor, stripeColor, isWallpaper) {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const g = c.getContext('2d');
+        g.fillStyle = baseColor;
+        g.fillRect(0, 0, 128, 128);
+        if (isWallpaper) {
+            g.fillStyle = stripeColor;
+            for (let x = 0; x < 128; x += 16) g.fillRect(x, 0, 4, 128);
+        }
+        for (let i = 0; i < 650; i++) {
+            g.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`;
+            g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+    }
+
+    function createTileTexture(baseColor, lineColor) {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const g = c.getContext('2d');
+        g.fillStyle = baseColor;
+        g.fillRect(0, 0, 128, 128);
+        g.strokeStyle = lineColor;
+        g.lineWidth = 3;
+        for (let i = 0; i <= 128; i += 32) {
+            g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke();
+            g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+    }
+
+    const wallMat = new THREE.MeshStandardMaterial({
+        map: createNoiseTexture('#d1be6f', '#baa658', true),
+        roughness: 0.9
+    });
+    const floorMat = new THREE.MeshStandardMaterial({
+        map: createNoiseTexture('#9c8848', '#8a763a', false),
+        roughness: 1.0
+    });
+    const ceilMat = new THREE.MeshStandardMaterial({ color: 0xbda860, roughness: 0.95 });
+
+    const lobbyWallTex = wallMat.map;
+    const lobbyFloorTex = floorMat.map;
+    const poolWallTex = createTileTexture('#133a3d', '#091f21');
+    const poolFloorTex = createTileTexture('#0c292b', '#051517');
+
+    const wallSize = 4;
+    const wallHeight = 3.6;
+
+    // 11x10 백룸 미로 맵 (0: 이동 가능 통로, 1: 벽)
+    const maze = [
+        [1,1,1,1,1,1,1,1,1,1,1],
+        [1,0,0,0,1,0,0,0,0,0,1],
+        [1,0,0,0,1,0,1,1,1,0,1],
+        [1,0,1,0,0,0,0,0,1,0,1],
+        [1,0,1,1,1,0,1,0,0,0,1],
+        [1,0,0,0,0,0,1,0,1,0,1],
+        [1,1,1,0,1,0,0,0,1,0,1],
+        [1,0,0,0,1,1,1,0,0,0,1],
+        [1,0,1,0,0,0,0,0,1,0,1],
+        [1,1,1,1,1,1,1,1,1,1,1]
+    ];
+
+    const walls = [];
+    const openCells = [];
+    const wallGeo = new THREE.BoxGeometry(wallSize, wallHeight, wallSize);
+
+    for (let r = 0; r < maze.length; r++) {
+        for (let c = 0; c < maze[r].length; c++) {
+            const wx = (c - 2) * wallSize;
+            const wz = (r - 2) * wallSize;
+            if (maze[r][c] === 1) {
+                const mesh = new THREE.Mesh(wallGeo, wallMat);
+                mesh.position.set(wx, wallHeight / 2, wz);
+                scene.add(mesh);
+                walls.push(new THREE.Box3().setFromObject(mesh));
+            } else {
+                openCells.push({ x: wx, z: wz });
+            }
+        }
+    }
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), ceilMat);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.y = wallHeight;
+    scene.add(ceil);
+
+    const startX = (2 - 2) * wallSize;
+    const startZ = (2 - 2) * wallSize;
+    camera.position.set(startX, 1.65, startZ);
+
+    // 아몬드 워터 아이템
+    function createAlmondWater(x, z, level) {
+        const g = new THREE.Group();
+        const bottle = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.11, 0.12, 0.42, 10),
+            new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.95, roughness: 0.2 })
+        );
+        bottle.position.y = 0.25;
+        const cap = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.06, 0.06, 0.08, 8),
+            new THREE.MeshStandardMaterial({ color: 0x0284c7 })
+        );
+        cap.position.y = 0.48;
+        g.add(bottle, cap);
+        g.position.set(x, 0, z);
+        scene.add(g);
+        return { group: g, level, collected: false };
+    }
+
+    const almondWaters = [
+        createAlmondWater((3 - 2) * wallSize, (3 - 2) * wallSize, 0),
+        createAlmondWater((7 - 2) * wallSize, (1 - 2) * wallSize, 0),
+        createAlmondWater((3 - 2) * wallSize, (6 - 2) * wallSize, 1),
+        createAlmondWater((7 - 2) * wallSize, (4 - 2) * wallSize, 1)
+    ];
+
+    // 엔티티 모델 생성 함수 (Bacteria & Smiler)
+    function createBacteriaEntity() {
+        const group = new THREE.Group();
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.35, metalness: 0.6 });
+        const wireMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.5, metalness: 0.8 });
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1111 });
+
+        const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.05, 2.0, 8), bodyMat);
+        spine.position.y = 1.6;
+        spine.rotation.z = 0.12;
+        group.add(spine);
+
+        for (let i = 0; i < 6; i++) {
+            const rib = new THREE.Mesh(new THREE.TorusGeometry(0.22 - i * 0.02, 0.025, 6, 12), wireMat);
+            rib.position.set(0, 1.3 + i * 0.18, 0);
+            rib.rotation.x = Math.PI / 2 + 0.15;
+            group.add(rib);
+        }
+
+        const createLimb = (x, y, rotZ) => {
+            const limb = new THREE.Group();
+            limb.position.set(x, y, 0);
+            const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.9, 6), bodyMat);
+            upper.position.y = -0.4;
+            upper.rotation.x = 0.25;
+            const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.025, 1.0, 6), bodyMat);
+            lower.position.set(0, -1.15, -0.15);
+            lower.rotation.x = -0.25;
+            limb.add(upper, lower);
+            limb.rotation.z = rotZ;
+            return limb;
+        };
+
+        const legL = createLimb(-0.24, 1.25, -0.12);
+        const legR = createLimb(0.24, 1.25, 0.12);
+        const armL = createLimb(-0.42, 2.1, 0.35);
+        const armR = createLimb(0.42, 2.1, -0.35);
+        group.add(legL, legR, armL, armR);
+
+        const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 1), bodyMat);
+        head.position.set(0.05, 2.75, 0.05);
+        group.add(head);
+
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), eyeMat);
+        eyeL.position.set(-0.08, 2.78, 0.24);
+        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), eyeMat);
+        eyeR.position.set(0.14, 2.76, 0.24);
+        group.add(eyeL, eyeR);
+
+        return { group, legL, legR, armL, armR, type: 'bacteria' };
+    }
+
+    function createSmilerEntity() {
+        const group = new THREE.Group();
+        const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), whiteMat);
+        eyeL.position.set(-0.28, 1.95, 0);
+        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), whiteMat);
+        eyeR.position.set(0.28, 1.95, 0);
+        group.add(eyeL, eyeR);
+
+        for (let i = -4; i <= 4; i++) {
+            const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 0.05), whiteMat);
+            const curveY = Math.pow(i * 0.18, 2) * 0.65;
+            tooth.position.set(i * 0.11, 1.45 + curveY, 0);
+            group.add(tooth);
+        }
+
+        return { group, type: 'smiler' };
+    }
+
+    // 엔티티가 통로 내부에 공정하게 스폰되도록 빈 셀 선택
+    function pickEntitySpawnCell(px, pz) {
+        const candidates = openCells.filter(cell => {
+            const d = Math.hypot(cell.x - px, cell.z - pz);
+            return d >= 9 && d <= 20;
+        });
+        if (candidates.length > 0) {
+            return candidates[Math.floor(Math.random() * candidates.length)];
+        }
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 9 + Math.random() * 6;
+        return { x: px + Math.cos(angle) * dist, z: pz + Math.sin(angle) * dist };
+    }
+
+    // UI 엘리먼트 캐시
+    const gameOverOverlay = document.getElementById('gameover-overlay');
+    const gameOverTitle = document.getElementById('gameover-title');
+    const gameOverDesc = document.getElementById('gameover-desc');
+    const escapeOverlay = document.getElementById('escape-overlay');
+    const escapeTimeRecord = document.getElementById('escape-time-record');
+    const dangerWarningEl = document.getElementById('danger-warning');
+    const dangerVignetteEl = document.getElementById('danger-vignette');
+    const sanityBar = document.getElementById('sanity-bar');
+    const sanityVal = document.getElementById('sanity-val');
+    const staminaBar = document.getElementById('stamina-bar');
+    const staminaVal = document.getElementById('stamina-val');
+    const interactPrompt = document.getElementById('interact-prompt');
+    const btnInteract = document.getElementById('btn-interact');
+    const levelLabel = document.getElementById('level-label');
+    const btnRun = document.getElementById('btn-run');
+    const btnRunLabel = document.getElementById('btn-run-label');
+
+    // 벽을 돌아서 쫓아오는 만큼 조금 빠르게 (걷기 0.095보다는 느림)
+    const spawnPoints = [
+        { x: (8 - 2) * wallSize, z: (1 - 2) * wallSize, type: 'bacteria', level: 0, speed: 0.078 },
+        { x: (8 - 2) * wallSize, z: (5 - 2) * wallSize, type: 'smiler', level: 1, speed: 0.084 }
+    ];
+
+    const entities = spawnPoints.map(pt => {
+        const ent = pt.type === 'smiler' ? createSmilerEntity() : createBacteriaEntity();
+        ent.group.position.set(pt.x, 0, pt.z);
+        ent.group.visible = false;
+        ent.level = pt.level;
+        ent.speed = pt.speed;
+        ent.phase = Math.random() * Math.PI * 2;
+        ent.isActive = false;
+        ent.stateTimer = 150 + Math.floor(Math.random() * 240);
+        scene.add(ent.group);
+        return ent;
+    });
+
+    // Level 37 포털 해치 & EXIT 출구
+    let currentLevel = 0;
+    const portalPos = new THREE.Vector3((5 - 2) * wallSize, 0.05, (5 - 2) * wallSize);
+    const portalGroup = new THREE.Group();
+    portalGroup.position.copy(portalPos);
+
+    const hatchHole = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.2, 2.2),
+        new THREE.MeshBasicMaterial({ color: 0x050505 })
+    );
+    hatchHole.rotation.x = -Math.PI / 2;
+    portalGroup.add(hatchHole);
+
+    const hatchFrame = new THREE.Mesh(
+        new THREE.RingGeometry(1.05, 1.35, 4),
+        new THREE.MeshBasicMaterial({ color: 0x78716c, side: THREE.DoubleSide })
+    );
+    hatchFrame.rotation.x = -Math.PI / 2;
+    hatchFrame.rotation.z = Math.PI / 4;
+    hatchFrame.position.y = 0.02;
+    portalGroup.add(hatchFrame);
+    scene.add(portalGroup);
+
+    const exitPos = new THREE.Vector3((9 - 2) * wallSize, 0, (8 - 2) * wallSize);
+    const exitGroup = new THREE.Group();
+    exitGroup.position.copy(exitPos);
+
+    const exitDoor = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 2.8, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0x0f2922, roughness: 0.4 })
+    );
+    exitDoor.position.y = 1.4;
+    exitGroup.add(exitDoor);
+
+    const exitSign = new THREE.Mesh(
+        new THREE.BoxGeometry(1.0, 0.35, 0.15),
+        new THREE.MeshBasicMaterial({ color: 0x10b981 })
+    );
+    exitSign.position.set(0, 3.05, 0.18);
+    exitGroup.add(exitSign);
+
+    const exitLight = new THREE.PointLight(0x10b981, 2.0, 14);
+    exitLight.position.set(exitPos.x, 2.5, exitPos.z - 1);
+    exitLight.intensity = 0;
+    scene.add(exitLight);
+
+    exitGroup.visible = false;
+    scene.add(exitGroup);
+
+    function toggleLevel() {
+        if (currentLevel === 0) {
+            currentLevel = 1;
+            scene.background = new THREE.Color(0x051417);
+            scene.fog = new THREE.FogExp2(0x030d0f, 0.17);
+            wallMat.map = poolWallTex;
+            wallMat.color.setHex(0x88b8bd);
+            wallMat.roughness = 0.25;
+            wallMat.needsUpdate = true;
+            floorMat.map = poolFloorTex;
+            floorMat.color.setHex(0x6fa8ad);
+            floorMat.roughness = 0.1;
+            floorMat.needsUpdate = true;
+            ceilMat.color.setHex(0x071a1d);
+            ambientLight.color.setHex(0x2dd4bf);
+            ambientLight.intensity = 0.24;
+            exitGroup.visible = true;
+            exitLight.intensity = 2;
+            levelLabel.innerText = 'LEVEL 37 - "POOLROOMS"';
+        } else {
+            currentLevel = 0;
+            scene.background = new THREE.Color(0xc9b468);
+            scene.fog = new THREE.FogExp2(0x9e8c4b, 0.125);
+            wallMat.map = lobbyWallTex;
+            wallMat.color.setHex(0xffffff);
+            wallMat.roughness = 0.9;
+            wallMat.needsUpdate = true;
+            floorMat.map = lobbyFloorTex;
+            floorMat.color.setHex(0xffffff);
+            floorMat.roughness = 1.0;
+            floorMat.needsUpdate = true;
+            ceilMat.color.setHex(0xbda860);
+            ambientLight.color.setHex(0xfff2b2);
+            ambientLight.intensity = 0.55;
+            exitGroup.visible = false;
+            exitLight.intensity = 0;
+            levelLabel.innerText = 'LEVEL 0 - "THE LOBBY"';
+        }
+        camera.position.set(startX, 1.65, startZ);
+        // 새 층에서는 괴물이 바로 덮치지 않게 처음부터 다시 숨는다
+        entities.forEach(ent => { ent.isActive = false; ent.group.visible = false; ent.stateTimer = 150 + Math.floor(Math.random() * 240); });
+        playClickSound(currentLevel === 1 ? 220 : 520, 0.12);
+        vibrate([30, 30, 50]);
+    }
+
+    // 상호작용 처리
+    let nearbyWater = null;
+    let currentInteractType = null;
+    const BEST_KEY = 'backrooms-escape-best';
+
+    function handleInteract() {
+        if (isPaused || isGameOver || isEscaped) return;
+        const portalDist = Math.hypot(camera.position.x - portalPos.x, camera.position.z - portalPos.z);
+        const exitDist = currentLevel === 1 ? Math.hypot(camera.position.x - exitPos.x, camera.position.z - exitPos.z) : 999;
+
+        if (exitDist < 3.1) {
+            isEscaped = true;
+            resetInputs();
+            let best = 0;
+            try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) {}
+            const record = !best || elapsedSec < best;
+            if (record) { try { localStorage.setItem(BEST_KEY, elapsedSec); } catch (e) {} }
+            escapeTimeRecord.innerText = `탈출 시간 ${formatTime(elapsedSec)}` + (record ? ' · 최고 기록!' : ` · 최고 ${formatTime(best)}`);
+            escapeOverlay.classList.remove('hidden');
+            interactPrompt.classList.add('hidden');
+            btnInteract.classList.add('hidden');
+            dangerWarningEl.classList.add('hidden');
+            dangerVignetteEl.classList.add('hidden');
+            document.getElementById('vhs-ui').classList.remove('animate-glitch');
+            vibrate([60, 40, 60, 40, 120]);
+        } else if (nearbyWater && !nearbyWater.collected) {
+            nearbyWater.collected = true;
+            nearbyWater.group.visible = false;
+            sanity = Math.min(100, sanity + 30);
+            stamina = Math.min(100, stamina + 20);
+            nearbyWater = null;
+            playClickSound(880, 0.08);
+            vibrate(30);
+        } else if (portalDist < 2.9) {
+            toggleLevel();
+        }
+    }
+
+    function resetGame() {
+        isGameOver = false;
+        isEscaped = false;
+        isPaused = false;
+        isJumpscaring = false;
+        sanity = 100;
+        stamina = 100;
+        elapsedSec = 0;
+        document.getElementById('cam-time').innerText = '00:00:00';
+
+        flashlightOn = true;
+        flashlight.intensity = 1.1;
+        flashlightStatusEl.innerText = 'LIGHT: ON';
+        flashlightStatusEl.className = 'text-emerald-300';
+        btnFlash.className = 'mobile-btn w-14 h-14 rounded-full bg-zinc-950/75 border-2 border-emerald-400/80 text-emerald-200 flex flex-col items-center justify-center';
+
+        document.getElementById('jumpscare-overlay').classList.add('hidden');
+        document.getElementById('settings-overlay').classList.add('hidden');
+        gameOverOverlay.classList.add('hidden');
+        escapeOverlay.classList.add('hidden');
+        dangerWarningEl.classList.add('hidden');
+        dangerVignetteEl.classList.add('hidden');
+        interactPrompt.classList.add('hidden');
+        btnInteract.classList.add('hidden');
+        document.getElementById('vhs-ui').classList.remove('animate-glitch');
+
+        if (currentLevel === 1) toggleLevel();
+        camera.position.set(startX, 1.65, startZ);
+        yaw = 0;
+        pitch = 0;
+        walkTime = 0;
+        lastStepPhase = 0;
+        resetInputs();
+
+        spawnPoints.forEach((pt, i) => {
+            entities[i].group.position.set(pt.x, 0, pt.z);
+            entities[i].isActive = false;
+            entities[i].stateTimer = 150 + Math.floor(Math.random() * 240);
+            entities[i].group.visible = false;
+        });
+
+        almondWaters.forEach(aw => {
+            aw.collected = false;
+            aw.group.visible = (aw.level === currentLevel);
+        });
+
+        sanityBar.style.width = '100%';
+        sanityVal.innerText = '100%';
+        staminaBar.style.width = '100%';
+        staminaVal.innerText = '100%';
+    }
+
+    // =========================================================================
+    // 4. 모바일 멀티터치 가상 조이스틱 + 독립 시점 드래그 + 키보드 병행 지원
+    // =========================================================================
+    let yaw = 0;
+    let pitch = 0;
+
+    // 가상 조이스틱 상태 (touch.identifier로 멀티터치 충돌 완벽 방지)
+    const joystickZone = document.getElementById('joystick-zone');
+    const joystickBase = document.getElementById('joystick-base');
+    const joystickThumb = document.getElementById('joystick-thumb');
+    let joystickTouchId = null;
+    let joystickMouseActive = false;
+    let joyX = 0; // -1(좌) ~ +1(우)
+    let joyY = 0; // -1(상/전진) ~ +1(하/후진)
+
+    // 시점 회전 상태 (독립 touch.identifier 추적)
+    let lookTouchId = null;
+    let lookMouseActive = false;
+    let lookLastX = 0;
+    let lookLastY = 0;
+
+    // 데스크톱 프리뷰 테스트용 키보드 상태도 유지
+    const keys = { w: false, a: false, s: false, d: false, shift: false };
+
+    function updateRunButtonUI(isRunningActive) {
+        if (sprintLocked || keys.shift) {
+            btnRun.className = 'mobile-btn w-16 h-16 rounded-full bg-sky-500/40 border-2 border-sky-300 text-white flex flex-col items-center justify-center shadow-[0_0_16px_rgba(56,189,248,0.65)]';
+            btnRunLabel.innerText = 'ON';
+        } else if (isRunningActive) {
+            btnRun.className = 'mobile-btn w-16 h-16 rounded-full bg-sky-500/25 border-2 border-sky-400 text-sky-100 flex flex-col items-center justify-center';
+            btnRunLabel.innerText = 'AUTO';
+        } else {
+            btnRun.className = 'mobile-btn w-16 h-16 rounded-full bg-zinc-950/75 border-2 border-sky-400/65 text-sky-200 flex flex-col items-center justify-center';
+            btnRunLabel.innerText = 'RUN';
+        }
+    }
+
+    function updateJoystick(clientX, clientY) {
+        const rect = joystickBase.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const maxRadius = rect.width * 0.36;
+
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        const clamped = Math.min(dist, maxRadius);
+        const angle = Math.atan2(dy, dx);
+
+        const tx = Math.cos(angle) * clamped;
+        const ty = Math.sin(angle) * clamped;
+
+        joystickThumb.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+
+        const nx = tx / maxRadius;
+        const ny = ty / maxRadius;
+        const mag = Math.hypot(nx, ny);
+
+        // 데드존 처리
+        if (mag < 0.12) {
+            joyX = 0;
+            joyY = 0;
+        } else {
+            joyX = nx;
+            joyY = ny;
+        }
+    }
+
+    function resetJoystick() {
+        joystickTouchId = null;
+        joystickMouseActive = false;
+        joyX = 0;
+        joyY = 0;
+        joystickThumb.style.transform = 'translate3d(0px, 0px, 0px)';
+        joystickBase.classList.remove('active');
+    }
+
+    function resetInputs() {
+        resetJoystick();
+        lookTouchId = null;
+        lookMouseActive = false;
+        sprintLocked = false;
+        keys.w = false; keys.a = false; keys.s = false; keys.d = false; keys.shift = false;
+        updateRunButtonUI(false);
+    }
+
+    // 조이스틱 터치 이벤트
+    joystickZone.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (joystickTouchId !== null) return;
+        const t = e.changedTouches[0];
+        joystickTouchId = t.identifier;
+        joystickBase.classList.add('active');
+        updateJoystick(t.clientX, t.clientY);
+    }, { passive: false });
+
+    joystickZone.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        for (const t of e.changedTouches) {
+            if (t.identifier === joystickTouchId) {
+                updateJoystick(t.clientX, t.clientY);
+                break;
+            }
+        }
+    }, { passive: false });
+
+    const endJoystickTouch = (e) => {
+        for (const t of e.changedTouches) {
+            if (t.identifier === joystickTouchId) {
+                resetJoystick();
+                break;
+            }
+        }
+    };
+    joystickZone.addEventListener('touchend', endJoystickTouch);
+    joystickZone.addEventListener('touchcancel', endJoystickTouch);
+
+    // 조이스틱 마우스 지원 (데스크톱 Preview 테스트용)
+    joystickZone.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        joystickMouseActive = true;
+        joystickBase.classList.add('active');
+        updateJoystick(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', (e) => {
+        if (joystickMouseActive) {
+            updateJoystick(e.clientX, e.clientY);
+        }
+    });
+    window.addEventListener('mouseup', () => {
+        if (joystickMouseActive) resetJoystick();
+    });
+
+    // 시점 회전(Look) 멀티터치 이벤트 (조이스틱과 동시에 작동)
+    container.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (lookTouchId !== null) return;
+        const t = e.changedTouches[0];
+        lookTouchId = t.identifier;
+        lookLastX = t.clientX;
+        lookLastY = t.clientY;
+    }, { passive: false });
+
+    window.addEventListener('touchmove', (e) => {
+        if (lookTouchId === null) return;
+        for (const t of e.changedTouches) {
+            if (t.identifier === lookTouchId) {
+                const dx = t.clientX - lookLastX;
+                const dy = t.clientY - lookLastY;
+                const sens = 0.0055 * settings.sensitivity;
+                yaw -= dx * sens;
+                const yDir = settings.invertY ? 1 : -1;
+                pitch = Math.max(-0.65, Math.min(0.65, pitch + dy * (0.0045 * settings.sensitivity) * yDir));
+                lookLastX = t.clientX;
+                lookLastY = t.clientY;
+                break;
+            }
+        }
+    }, { passive: false });
+
+    const endLookTouch = (e) => {
+        for (const t of e.changedTouches) {
+            if (t.identifier === lookTouchId) {
+                lookTouchId = null;
+                break;
+            }
+        }
+    };
+    window.addEventListener('touchend', endLookTouch);
+    window.addEventListener('touchcancel', endLookTouch);
+
+    // 시점 회전 마우스 드래그 지원 (데스크톱 Preview 테스트용)
+    container.addEventListener('mousedown', (e) => {
+        lookMouseActive = true;
+        lookLastX = e.clientX;
+        lookLastY = e.clientY;
+    });
+    window.addEventListener('mousemove', (e) => {
+        if (!lookMouseActive || joystickMouseActive) return;
+        const dx = e.clientX - lookLastX;
+        const dy = e.clientY - lookLastY;
+        const sens = 0.005 * settings.sensitivity;
+        yaw -= dx * sens;
+        const yDir = settings.invertY ? 1 : -1;
+        pitch = Math.max(-0.65, Math.min(0.65, pitch + dy * (0.004 * settings.sensitivity) * yDir));
+        lookLastX = e.clientX;
+        lookLastY = e.clientY;
+    });
+    window.addEventListener('mouseup', () => { lookMouseActive = false; });
+    window.addEventListener('blur', () => { lookMouseActive = false; resetInputs(); });
+    document.addEventListener('contextmenu', e => e.preventDefault());
+
+    // 모바일 버튼 바인딩 (touchstart & click 중복 실행 방지)
+    btnFlash.addEventListener('click', (e) => { e.stopPropagation(); toggleFlashlight(); });
+    btnRun.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sprintLocked = !sprintLocked;
+        vibrate(15);
+        playClickSound(sprintLocked ? 580 : 380, 0.04);
+        updateRunButtonUI(false);
+    });
+    btnInteract.addEventListener('click', (e) => { e.stopPropagation(); handleInteract(); });
+    interactPrompt.addEventListener('click', (e) => { e.stopPropagation(); handleInteract(); });
+
+    // 상단 유틸 버튼 (음소거 / 전체화면 / 설정)
+    const btnMute = document.getElementById('btn-mute');
+    btnMute.addEventListener('click', () => {
+        settings.muted = !settings.muted;
+        if (masterGain) masterGain.gain.value = settings.muted ? 0 : 1;
+        btnMute.innerText = settings.muted ? '🔇' : '🔊';
+        vibrate(12);
+    });
+    document.getElementById('btn-fullscreen').addEventListener('click', () => {
+        toggleFullscreen();
+        vibrate(12);
+    });
+
+    const settingsOverlay = document.getElementById('settings-overlay');
+    const openSettings = () => {
+        if (isGameOver || isEscaped) return;
+        isPaused = true;
+        resetInputs();
+        settingsOverlay.classList.remove('hidden');
+        vibrate(12);
+    };
+    const closeSettings = () => {
+        isPaused = false;
+        settingsOverlay.classList.add('hidden');
+        vibrate(12);
+    };
+    document.getElementById('btn-settings').addEventListener('click', openSettings);
+    document.getElementById('btn-close-settings').addEventListener('click', closeSettings);
+    document.getElementById('btn-resume').addEventListener('click', closeSettings);
+    document.getElementById('btn-restart-from-pause').addEventListener('click', resetGame);
+    document.getElementById('btn-retry').addEventListener('click', resetGame);
+    document.getElementById('btn-replay').addEventListener('click', resetGame);
+
+    // 설정 항목 반영
+    const sensSlider = document.getElementById('sens-slider');
+    const sensVal = document.getElementById('sens-val');
+    sensSlider.addEventListener('input', () => {
+        settings.sensitivity = parseFloat(sensSlider.value);
+        sensVal.innerText = `${settings.sensitivity.toFixed(1)}x`;
+    });
+    document.getElementById('opt-haptics').addEventListener('change', (e) => {
+        settings.haptics = e.target.checked;
+    });
+    document.getElementById('opt-autorun').addEventListener('change', (e) => {
+        settings.autoRunOnEdge = e.target.checked;
+    });
+    document.getElementById('opt-inverty').addEventListener('change', (e) => {
+        settings.invertY = e.target.checked;
+    });
+
+    // 키보드 이벤트 (데스크톱 에디터 프리뷰 호환)
+    window.addEventListener('keydown', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+        if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = true;
+        if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = true;
+        if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = true;
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.shift = true;
+        if (e.repeat || !storyOverlay.classList.contains('hidden')) return;
+        if (e.code === 'Escape' || e.code === 'KeyP') { if (isPaused) closeSettings(); else if (!isGameOver && !isEscaped) openSettings(); }
+        if (e.code === 'KeyF' && !isPaused && !isGameOver && !isEscaped) toggleFlashlight();
+        if (e.code === 'KeyE' && !interactPrompt.classList.contains('hidden')) handleInteract();
+    });
+    window.addEventListener('keyup', (e) => {
+        if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = false;
+        if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = false;
+        if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = false;
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = false;
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.shift = false;
+    });
+
+    // 앱 백그라운드 전환 시 입력 초기화 & 안전 일시정지
+    document.addEventListener('visibilitychange', () => {
+        if (audioCtx) (document.hidden ? audioCtx.suspend() : audioCtx.resume()).catch(() => {});
+        if (document.hidden) {
+            resetInputs();
+            if (storyOverlay.classList.contains('hidden') && !isGameOver && !isEscaped && !isPaused) {
+                openSettings();
+            }
+        }
+    });
+
+    // 괴물 길찾기: 미로 통로를 따라 플레이어까지의 다음 칸을 찾는다
+    const toCell = v => Math.round(v / wallSize) + 2;
+    const isOpen = (r, c) => !!maze[r] && maze[r][c] === 0;
+    let flowKey = '', flow = null;
+    function flowFrom(r, c) {
+        const key = r + ',' + c;
+        if (key === flowKey) return flow;
+        flowKey = key;
+        flow = maze.map(row => row.map(() => Infinity));
+        flow[r][c] = 0;
+        const q = [[r, c]];
+        while (q.length) {
+            const [a, b] = q.shift();
+            for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                if (isOpen(a + x, b + y) && flow[a + x][b + y] === Infinity) { flow[a + x][b + y] = flow[a][b] + 1; q.push([a + x, b + y]); }
+            }
+        }
+        return flow;
+    }
+    function moveEntity(ent, step) {
+        const e = ent.group.position, pr = toCell(camera.position.z), pc = toCell(camera.position.x);
+        const r = toCell(e.z), c = toCell(e.x);
+        let tx = camera.position.x, tz = camera.position.z;
+        if (r !== pr || c !== pc) {
+            const f = flowFrom(pr, pc);
+            let best = f[r] ? f[r][c] : Infinity, br = r, bc = c;
+            for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (isOpen(r + x, c + y) && f[r + x][c + y] < best) { best = f[r + x][c + y]; br = r + x; bc = c + y; }
+            tx = (bc - 2) * wallSize; tz = (br - 2) * wallSize;
+            // 모서리를 스치지 않도록 칸 가운데 줄에 먼저 맞춤
+            if (br !== r) { const off = tx - e.x; if (Math.abs(off) > step) { e.x += Math.sign(off) * step; return; } e.x = tx; }
+            else if (bc !== c) { const off = tz - e.z; if (Math.abs(off) > step) { e.z += Math.sign(off) * step; return; } e.z = tz; }
+        }
+        const dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz) || 1;
+        e.x += dx / d * Math.min(step, d); e.z += dz / d * Math.min(step, d);
+    }
+    // 두 점 사이가 벽으로 막혀 있는지
+    function hasSight(ax, az, bx, bz) {
+        const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.4);
+        for (let i = 1; i < n; i++) if (!isOpen(toCell(az + (bz - az) * i / n), toCell(ax + (bx - ax) * i / n))) return false;
+        return true;
+    }
+
+    // 벽 충돌 판정
+    function canMoveTo(nx, nz) {
+        const playerBox = new THREE.Box3(
+            new THREE.Vector3(nx - 0.5, 0, nz - 0.5),
+            new THREE.Vector3(nx + 0.5, 2, nz + 0.5)
+        );
+        for (const wb of walls) {
+            if (playerBox.intersectsBox(wb)) return false;
+        }
+        return true;
+    }
+
+    // =========================================================================
+    // 5. 메인 게임 루프 (델타 타임 보정으로 60Hz / 120Hz 모바일 주사율 완벽 대응)
+    // =========================================================================
+    let walkTime = 0;
+    let lastStepPhase = 0;
+    let lastFrameTime = performance.now();
+
+    function animate(nowTime) {
+        requestAnimationFrame(animate);
+
+        // 60fps 기준 스케일 팩터 (최대 2.5로 클램프해 순간이동 방지)
+        const now = nowTime || performance.now();
+        const dt = Math.min((now - lastFrameTime) / 16.6667, 4);
+        lastFrameTime = now;
+
+        // 형광등 미세 깜빡임 연출
+        ambientLight.intensity = currentLevel === 0
+            ? (Math.random() > 0.965 ? 0.28 : 0.55)
+            : (Math.random() > 0.975 ? 0.11 : 0.24);
+
+        const isPlaying = storyOverlay.classList.contains('hidden') && !isGameOver && !isEscaped && !isPaused;
+
+        if (isPlaying) {
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = yaw;
+            camera.rotation.x = pitch;
+
+            // 조이스틱 + 키보드 벡터 통합
+            let moveX = joyX;
+            let moveY = joyY;
+            if (keys.w) moveY -= 1;
+            if (keys.s) moveY += 1;
+            if (keys.a) moveX -= 1;
+            if (keys.d) moveX += 1;
+
+            const rawMag = Math.hypot(moveX, moveY);
+            const isMoving = rawMag > 0.05;
+            const mag = Math.min(rawMag, 1);
+
+            const autoRunTriggered = settings.autoRunOnEdge && Math.hypot(joyX, joyY) > 0.92;
+            const wantsSprint = sprintLocked || keys.shift || autoRunTriggered;
+            const isSprinting = wantsSprint && isMoving && stamina > 5;
+            const speed = (isSprinting ? 0.155 : 0.095) * mag * dt;
+
+            updateRunButtonUI(autoRunTriggered && isSprinting);
+
+            if (isSprinting) {
+                stamina = Math.max(0, stamina - 0.65 * dt);
+            } else {
+                stamina = Math.min(100, stamina + (isMoving ? 0.1 : 0.22) * dt);
+            }
+
+            if (isMoving) {
+                const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+                const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+                const moveDir = new THREE.Vector3()
+                    .addScaledVector(forward, -moveY / rawMag)
+                    .addScaledVector(right, moveX / rawMag)
+                    .multiplyScalar(speed);
+
+                if (canMoveTo(camera.position.x + moveDir.x, camera.position.z)) camera.position.x += moveDir.x;
+                if (canMoveTo(camera.position.x, camera.position.z + moveDir.z)) camera.position.z += moveDir.z;
+
+                walkTime += (isSprinting ? 0.25 : 0.155) * mag * dt;
+                camera.position.y = 1.65 + Math.sin(walkTime) * (isSprinting ? 0.095 : 0.055);
+
+                // 발소리 타이밍 동기화 (sin 골짜기 통과 시)
+                const stepPhase = Math.floor((walkTime + Math.PI / 2) / Math.PI);
+                if (stepPhase !== lastStepPhase) {
+                    lastStepPhase = stepPhase;
+                    playFootstepSound(isSprinting);
+                }
+            }
+
+            // 엔티티 AI & 불규칙 출현
+            let minDist = 999;
+            entities.forEach((ent) => {
+                if (ent.level !== currentLevel) {
+                    ent.group.visible = false;
+                    return;
+                }
+
+                ent.stateTimer -= dt;
+                if (ent.stateTimer <= 0) {
+                    ent.isActive = !ent.isActive;
+                    if (ent.isActive) {
+                        ent.stateTimer = 580 + Math.floor(Math.random() * 520);
+                        const sp = pickEntitySpawnCell(camera.position.x, camera.position.z);
+                        ent.group.position.set(sp.x, 0, sp.z);
+                    } else {
+                        ent.stateTimer = 210 + Math.floor(Math.random() * 320);
+                    }
+                }
+
+                ent.group.visible = ent.isActive;
+                if (!ent.group.visible) return;
+
+                ent.phase += 0.14 * dt;
+                const dx = camera.position.x - ent.group.position.x;
+                const dz = camera.position.z - ent.group.position.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist < minDist) minDist = dist;
+
+                ent.group.lookAt(camera.position.x, 0, camera.position.z);
+                if (ent.legL && ent.legR) {
+                    ent.legL.rotation.x = Math.sin(ent.phase) * 0.55;
+                    ent.legR.rotation.x = -Math.sin(ent.phase) * 0.55;
+                }
+                if (ent.armL && ent.armR) {
+                    ent.armL.rotation.z = 0.25 + Math.sin(ent.phase * 1.3) * 0.2;
+                    ent.armR.rotation.z = -0.25 - Math.sin(ent.phase * 1.3) * 0.2;
+                }
+                if (ent.type === 'smiler') {
+                    ent.group.position.y = Math.sin(ent.phase * 0.5) * 0.12;
+                }
+
+                if (dist > 0.8 && dist < 24) {
+                    moveEntity(ent, ent.speed * dt);
+                }
+
+                if (dist < 1.15 && hasSight(ent.group.position.x, ent.group.position.z, camera.position.x, camera.position.z)) {
+                    triggerJumpscare(
+                        ent.type,
+                        'CAPTURED',
+                        `당신은 백룸의 ${ent.type === 'smiler' ? '웃는 괴물' : '검은 괴물'}에게 붙잡혀 사라졌습니다.`
+                    );
+                }
+            });
+
+            // 정신력(Sanity) 감소 계산
+            let sanityDrain = currentLevel === 1 ? 0.044 : 0.02;
+            if (!flashlightOn) sanityDrain += 0.05;
+            if (minDist < 10.5) sanityDrain += 0.2;
+            sanity = Math.max(0, sanity - sanityDrain * dt);
+
+            if (sanity <= 0 && !isGameOver) {
+                triggerJumpscare(
+                    'smiler',
+                    'MIND LOST',
+                    '정신력(Sanity)이 완전히 바닥나 백룸에 동화되어 버렸습니다.'
+                );
+            }
+
+            // 게이지 UI 갱신
+            sanityBar.style.width = `${sanity}%`;
+            sanityVal.innerText = `${Math.round(sanity)}%`;
+            staminaBar.style.width = `${stamina}%`;
+            staminaVal.innerText = `${Math.round(stamina)}%`;
+
+            // 아몬드 워터 / 지하 해치 / 탈출 출구 탐색
+            nearbyWater = null;
+            almondWaters.forEach(aw => {
+                aw.group.visible = (!aw.collected && aw.level === currentLevel);
+                if (aw.group.visible) {
+                    aw.group.rotation.y += 0.022 * dt;
+                    const d = Math.hypot(camera.position.x - aw.group.position.x, camera.position.z - aw.group.position.z);
+                    if (d < 2.35) nearbyWater = aw;
+                }
+            });
+
+            const portalDist = Math.hypot(camera.position.x - portalPos.x, camera.position.z - portalPos.z);
+            const exitDist = currentLevel === 1 ? Math.hypot(camera.position.x - exitPos.x, camera.position.z - exitPos.z) : 999;
+
+            if (exitDist < 3.1) {
+                currentInteractType = 'exit';
+                interactPrompt.innerText = 'EXIT 출구로 탈출하기!';
+                interactPrompt.classList.remove('hidden');
+                btnInteract.classList.remove('hidden');
+            } else if (nearbyWater) {
+                currentInteractType = 'water';
+                interactPrompt.innerText = '아몬드 워터 마시기 (정신력 +30%)';
+                interactPrompt.classList.remove('hidden');
+                btnInteract.classList.remove('hidden');
+            } else if (portalDist < 2.9) {
+                currentInteractType = 'portal';
+                interactPrompt.innerText = currentLevel === 0 ? '지하 수영장(Level 37)으로 내려가기' : 'Level 0으로 올라가기';
+                interactPrompt.classList.remove('hidden');
+                btnInteract.classList.remove('hidden');
+            } else {
+                currentInteractType = null;
+                interactPrompt.classList.add('hidden');
+                btnInteract.classList.add('hidden');
+            }
+
+            // 위험 경고, 글리치 & 심장박동 진동 피드백
+            if (minDist < 8.5 || sanity < 25) {
+                dangerWarningEl.classList.remove('hidden');
+                dangerVignetteEl.classList.remove('hidden');
+                if (minDist < 5.0 && now - lastVibrateHeartbeat > 950) {
+                    lastVibrateHeartbeat = now;
+                    vibrate([35, 90, 25]);
+                }
+                if (minDist < 4.5 || sanity < 15) {
+                    document.getElementById('vhs-ui').classList.add('animate-glitch');
+                } else {
+                    document.getElementById('vhs-ui').classList.remove('animate-glitch');
+                }
+            } else {
+                dangerWarningEl.classList.add('hidden');
+                dangerVignetteEl.classList.add('hidden');
+                document.getElementById('vhs-ui').classList.remove('animate-glitch');
+            }
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    // 화면 회전(세로↔가로) 및 리사이즈 즉시 대응
+    window.addEventListener('resize', () => {
+        camera.fov = getResponsiveFOV();
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // 윈도우 로드 후 메인 루프 시작
+    window.onload = function () {
+        lastFrameTime = performance.now();
+        animate(lastFrameTime);
+    };
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
